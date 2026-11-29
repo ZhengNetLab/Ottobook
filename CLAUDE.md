@@ -29,6 +29,11 @@
   192/512 普通图标、180 的 apple-touch-icon（iOS 主屏幕，不透明）、64 的 favicon，以及 Android 自适应图标
   `icon-maskable-512.png`（画面缩到 82% 贴底放置，上/左/右羽化进由原图边缘色插值出的桃色渐变，保证帽子在 80% 安全区内）。
   manifest 的 `background_color`（安卓启动画面底色）用同一种桃色。
+- **同步按钮（`src/update.ts`）**：service worker 从缓存提供页面，新部署要关掉重开（有时两次）才生效。
+  每次构建把构建时间写进代码（`__BUILD_TIME__`，`vite.config.ts` 的 `define`）和 `version.json`（`versionFile()` 插件，
+  不在预缓存里，总是走网络）。设置面板标题旁显示"版本 …"和"同步"：打开设置时悄悄比对 `version.json`，有新版本时按钮变成
+  "同步新版本"；点击后 `reg.update()`，等新 worker 激活（autoUpdate 会 skipWaiting）再 `location.reload()`。
+  已是最新/离线时只提示。已用生产构建实测：旧页面开着时部署新构建 → 普通刷新仍是旧版本，点同步后变成新版本。
 - **CSP（内容安全策略）**：`vite.config.ts` 里的 `csp()` 插件把 `<meta http-equiv="Content-Security-Policy">`
   注入 index.html（GitHub Pages 不能设响应头）。书页是 foliate-js 用 blob: URL 加载的同源 iframe，blob: 文档继承
   这条策略，所以书里的脚本（内联、onerror 等事件属性、data: 脚本、SVG 脚本、javascript: 链接）全部被拦截，
@@ -208,6 +213,7 @@
 17. [x] 新图标（小幽灵），含 Android 自适应图标与 iOS 主屏幕图标
 18. [x] 设置里可选牌组模式（每本书自动 / 导入时自己选）
 19. [x] 去掉音标；名词正面带定冠词（die Frau）；不规则动词背面给出现在时/过去式/现在完成时变位
+20. [x] 设置里的"同步"按钮：一键更新到最新部署版本
 
 ## 命令
 

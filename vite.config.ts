@@ -47,11 +47,27 @@ function csp(): Plugin {
   }
 }
 
+/** Build time, baked into the code and written to version.json for the in-app 同步 button. */
+const BUILD_TIME = new Date().toISOString()
+
+/** Emit version.json (not precached, so it always comes from the network). */
+function versionFile(): Plugin {
+  return {
+    name: 'version-file',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_TIME }) })
+    },
+  }
+}
+
 export default defineConfig({
+  define: { __BUILD_TIME__: JSON.stringify(BUILD_TIME) },
   // GitHub Pages serves project sites under /<repo>/; the deploy workflow sets BASE_PATH.
   base: process.env.BASE_PATH || '/',
   plugins: [
     csp(),
+    versionFile(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],

@@ -4,6 +4,7 @@ import { settings, type DeckMode, type Settings } from './settings'
 import { PROVIDERS, type ProviderName } from './providers'
 import { lookup } from './ai'
 import { el } from './dom'
+import { BUILD_TIME, formatBuild, latestBuild, syncApp } from './update'
 
 let dialog: HTMLDialogElement | null = null
 
@@ -13,7 +14,11 @@ function build(): HTMLDialogElement {
   form.method = 'dialog'
 
   const head = el('div', 'settings-head')
-  head.append(el('h2', undefined, '设置'))
+  const version = el('span', 'settings-version', `版本 ${formatBuild(BUILD_TIME)}`)
+  const sync = el('button', 'text-btn sync-btn', '同步')
+  sync.type = 'button'
+  sync.title = '下载最新版本并重新载入'
+  head.append(el('h2', undefined, '设置'), version, sync)
 
   const providerSel = el('select')
   for (const [id, p] of Object.entries(PROVIDERS)) {
@@ -127,6 +132,15 @@ function build(): HTMLDialogElement {
       test.disabled = false
     }
   })
+  sync.addEventListener('click', async () => {
+    sync.disabled = true
+    status.className = 'settings-status'
+    status.textContent = '正在检查新版本…'
+    const r = await syncApp() // reloads when there is a newer version
+    sync.disabled = false
+    status.className = r === 'latest' ? 'settings-status ok' : 'settings-status error'
+    status.textContent = r === 'latest' ? '✓ 已是最新版本' : '连不上网站，请联网后再试'
+  })
   cancel.addEventListener('click', () => d.close())
   form.addEventListener('submit', () => {
     capture()
@@ -139,6 +153,15 @@ function build(): HTMLDialogElement {
     deckSel.value = s.deckMode
     providerSel.value = s.provider
     showProvider()
+    // Quietly tell whether a newer version is out.
+    sync.classList.remove('has-update')
+    sync.textContent = '同步'
+    void latestBuild().then((latest) => {
+      if (latest && latest !== BUILD_TIME) {
+        sync.classList.add('has-update')
+        sync.textContent = '同步新版本'
+      }
+    })
   })
   document.body.append(d)
   return d
