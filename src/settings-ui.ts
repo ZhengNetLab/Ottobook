@@ -126,11 +126,36 @@ function build(): HTMLDialogElement {
     'Token 用 fine-grained，只授权这个仓库的 Contents: Read and write。')
   const ttsTest = el('button', 'text-btn', '测试语音')
   ttsTest.type = 'button'
+  const ttsPlay = el('button', 'text-btn', '▶ 试听')
+  ttsPlay.type = 'button'
+  ttsPlay.hidden = true
+  let testUrl: string | null = null
+  let testAudio: HTMLAudioElement | null = null
+  /** Play the last test audio; resolves false when the browser refused (e.g. autoplay rules). */
+  const playTest = async () => {
+    if (!testUrl) return false
+    testAudio?.pause()
+    testAudio = new Audio(testUrl)
+    try {
+      await testAudio.play()
+      return true
+    } catch {
+      return false
+    }
+  }
+  ttsPlay.addEventListener('click', async () => {
+    if (!(await playTest())) {
+      ttsStatus.className = 'settings-status error'
+      ttsStatus.textContent = '浏览器拒绝播放（检查手机是否静音、媒体音量）'
+    }
+  })
+  const ttsButtons = el('div', 'settings-inline')
+  ttsButtons.append(ttsTest, ttsPlay)
   const ttsStatus = el('div', 'settings-status')
   const ttsSection = el('div', 'settings-section')
   ttsSection.append(el('h3', undefined, '卡片语音'), ttsOnRow, row('Gemini API key', gemini.wrap), geminiLink,
     row('声音', voiceInput, voiceList), row('语音模型', ttsModelInput, ttsModelList),
-    row('GitHub 仓库', repoInput), row('GitHub token', ghToken.wrap), ttsHint, ttsTest, ttsStatus)
+    row('GitHub 仓库', repoInput), row('GitHub token', ghToken.wrap), ttsHint, ttsButtons, ttsStatus)
 
   ttsTest.addEventListener('click', async () => {
     const key = gemini.input.value.trim()
@@ -147,11 +172,17 @@ function build(): HTMLDialogElement {
         { apiKey: key, model: ttsModelInput.value.trim() || DEFAULT_TTS_MODEL, voice: voiceInput.value.trim() || DEFAULT_VOICE })
       const mp3 = await encodeMp3(pcm, rate)
       const secs = ((performance.now() - t0) / 1000).toFixed(1)
-      const url = URL.createObjectURL(new Blob([mp3 as BlobPart], { type: 'audio/mpeg' }))
-      const audio = new Audio(url)
-      audio.addEventListener('ended', () => URL.revokeObjectURL(url))
-      void audio.play().catch(() => {})
-      let msg = `✓ 语音可用（用时 ${secs} 秒，${(pcm.length / rate).toFixed(1)} 秒音频，${Math.round(mp3.length / 1024)} KB）`
+      if (testUrl) URL.revokeObjectURL(testUrl)
+      testUrl = URL.createObjectURL(new Blob([mp3 as BlobPart], { type: 'audio/mpeg' }))
+      ttsPlay.hidden = false
+      // Peak level, to tell "no sound came back" from "the phone didn't play it".
+      let peak = 0
+      for (const x of pcm) peak = Math.max(peak, Math.abs(x))
+      if (peak < 300) throw new Error(`Gemini 返回的音频是静音（${(pcm.length / rate).toFixed(1)} 秒）`)
+      // Autoplay is usually blocked here: the tap was several seconds ago. The ▶ button always works.
+      const autoplayed = await playTest()
+      let msg = `✓ 语音可用（用时 ${secs} 秒，${(pcm.length / rate).toFixed(1)} 秒音频，${Math.round(mp3.length / 1024)} KB）` +
+        (autoplayed ? '' : '，点 ▶ 试听')
       const repo = parseRepo(repoInput.value)
       const token = ghToken.input.value.trim()
       if (repoInput.value.trim() || token) {
