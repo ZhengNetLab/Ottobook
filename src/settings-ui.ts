@@ -1,6 +1,8 @@
 // Settings dialog: AI provider, API key and model. Values stay on this device.
 
 import { settings, type DeckMode, type Settings } from './settings'
+import { DEFAULT_TTS_MODEL, DEFAULT_VOICE, encodeMp3, synthesize, TTS_MODELS, TTS_VOICES } from './tts'
+import { checkRepo, parseRepo } from './github'
 import { PROVIDERS, type ProviderName } from './providers'
 import { lookup } from './ai'
 import { el } from './dom'
@@ -73,7 +75,105 @@ function build(): HTMLDialogElement {
     deckSel.append(o)
   }
 
-  const hint = el('p', 'settings-hint', 'API key 只保存在这台设备的浏览器里，查词时直接发送给所选的 AI 服务。')
+  // ---- Card audio (Gemini TTS, hosted on the user's GitHub Pages repo) ----
+  const secret = (placeholder: string) => {
+    const input = el('input')
+    input.type = 'password'
+    input.autocomplete = 'off'
+    input.spellcheck = false
+    input.placeholder = placeholder
+    const show = el('button', 'text-btn', '显示')
+    show.type = 'button'
+    show.addEventListener('click', () => {
+      const hidden = input.type === 'password'
+      input.type = hidden ? 'text' : 'password'
+      show.textContent = hidden ? '隐藏' : '显示'
+    })
+    const wrap = el('div', 'settings-inline')
+    wrap.append(input, show)
+    return { input, wrap }
+  }
+  const withList = (id: string, values: string[], placeholder: string) => {
+    const input = el('input')
+    input.spellcheck = false
+    input.placeholder = placeholder
+    input.setAttribute('list', id)
+    const list = el('datalist')
+    list.id = id
+    list.append(...values.map((v) => Object.assign(el('option'), { value: v })))
+    return [input, list] as const
+  }
+  const ttsOn = el('input')
+  ttsOn.type = 'checkbox'
+  const ttsOnRow = el('label', 'settings-check')
+  const ttsOnText = el('span')
+  ttsOnText.append('加入卡片时生成语音',
+    el('small', undefined, '正面和例句各一段，用 Gemini 朗读；上传到你的 GitHub 仓库后，导出的 Anki 卡片里有播放按钮'))
+  ttsOnRow.append(ttsOn, ttsOnText)
+  const gemini = secret('AIza...')
+  const geminiLink = el('a', 'settings-link', '去哪里获取 Gemini API key？')
+  geminiLink.href = 'https://aistudio.google.com/apikey'
+  geminiLink.target = '_blank'
+  geminiLink.rel = 'noopener'
+  const [voiceInput, voiceList] = withList('tts-voices', TTS_VOICES, `默认 ${DEFAULT_VOICE}`)
+  const [ttsModelInput, ttsModelList] = withList('tts-models', TTS_MODELS, `默认 ${DEFAULT_TTS_MODEL}`)
+  const repoInput = el('input')
+  repoInput.spellcheck = false
+  repoInput.placeholder = '用户名/仓库名，或仓库链接'
+  const ghToken = secret('github_pat_...')
+  const ttsHint = el('p', 'settings-hint',
+    '仓库要公开，并在仓库设置里开启 Pages（Deploy from a branch → main）。' +
+    'Token 用 fine-grained，只授权这个仓库的 Contents: Read and write。')
+  const ttsTest = el('button', 'text-btn', '测试语音')
+  ttsTest.type = 'button'
+  const ttsStatus = el('div', 'settings-status')
+  const ttsSection = el('div', 'settings-section')
+  ttsSection.append(el('h3', undefined, '卡片语音'), ttsOnRow, row('Gemini API key', gemini.wrap), geminiLink,
+    row('声音', voiceInput, voiceList), row('语音模型', ttsModelInput, ttsModelList),
+    row('GitHub 仓库', repoInput), row('GitHub token', ghToken.wrap), ttsHint, ttsTest, ttsStatus)
+
+  ttsTest.addEventListener('click', async () => {
+    const key = gemini.input.value.trim()
+    const say = (cls: string, text: string) => {
+      ttsStatus.className = `settings-status ${cls}`
+      ttsStatus.textContent = text
+    }
+    if (!key) return say('error', '请先填写 Gemini API key')
+    ttsTest.disabled = true
+    say('', '生成语音中…')
+    try {
+      const t0 = performance.now()
+      const { pcm, rate } = await synthesize('Guten Morgen! Die Frau sieht heute sehr müde aus.', 'de',
+        { apiKey: key, model: ttsModelInput.value.trim() || DEFAULT_TTS_MODEL, voice: voiceInput.value.trim() || DEFAULT_VOICE })
+      const mp3 = await encodeMp3(pcm, rate)
+      const secs = ((performance.now() - t0) / 1000).toFixed(1)
+      const url = URL.createObjectURL(new Blob([mp3 as BlobPart], { type: 'audio/mpeg' }))
+      const audio = new Audio(url)
+      audio.addEventListener('ended', () => URL.revokeObjectURL(url))
+      void audio.play().catch(() => {})
+      let msg = `✓ 语音可用（用时 ${secs} 秒，${(pcm.length / rate).toFixed(1)} 秒音频，${Math.round(mp3.length / 1024)} KB）`
+      const repo = parseRepo(repoInput.value)
+      const token = ghToken.input.value.trim()
+      if (repoInput.value.trim() || token) {
+        if (!repo) throw new Error(`${msg}；但 GitHub 仓库格式不对，应为 用户名/仓库名`)
+        if (!token) throw new Error(`${msg}；但还没填 GitHub token`)
+        say('', `${msg}；检查 GitHub 仓库…`)
+        try {
+          await checkRepo({ token, repo })
+        } catch (e) {
+          throw new Error(`${msg}；但 ${e instanceof Error ? e.message : e}`)
+        }
+        msg += '；GitHub 仓库可写入'
+      } else msg += '。未设置 GitHub：语音只能在本机播放，导出的卡片不带语音'
+      say('ok', msg)
+    } catch (e) {
+      say('error', e instanceof Error ? e.message : String(e))
+    } finally {
+      ttsTest.disabled = false
+    }
+  })
+
+  const hint = el('p', 'settings-hint', 'API key 和 token 只保存在这台设备的浏览器里，查词、生成语音时直接发送给对应的服务。')
 
   const test = el('button', 'text-btn', '测试')
   test.type = 'button'
@@ -85,7 +185,7 @@ function build(): HTMLDialogElement {
   actions.append(test, el('span', 'spacer'), cancel, save)
 
   form.append(head, row('AI 服务', providerSel), row('API key', keyRow), keyLink,
-    row('模型', modelInput, modelList), autoRow, row('导出到 Anki 的牌组', deckSel), hint, status, actions)
+    row('模型', modelInput, modelList), autoRow, row('导出到 Anki 的牌组', deckSel), status, ttsSection, hint, actions)
   d.append(form)
 
   // Draft edits per provider so switching the dropdown doesn't lose typed keys.
@@ -144,11 +244,25 @@ function build(): HTMLDialogElement {
   cancel.addEventListener('click', () => d.close())
   form.addEventListener('submit', () => {
     capture()
-    settings.set({ ...draft, provider: current(), autoLookup: auto.checked, deckMode: deckSel.value as DeckMode })
+    settings.set({
+      ...draft, provider: current(), autoLookup: auto.checked, deckMode: deckSel.value as DeckMode,
+      tts: {
+        enabled: ttsOn.checked, geminiKey: gemini.input.value.trim(), model: ttsModelInput.value.trim(),
+        voice: voiceInput.value.trim(), githubToken: ghToken.input.value.trim(),
+        githubRepo: parseRepo(repoInput.value) ?? repoInput.value.trim(),
+      },
+    })
   })
   d.addEventListener('settings-open', () => {
     const s = settings.get()
-    draft = { provider: s.provider, keys: { ...s.keys }, models: { ...s.models }, autoLookup: s.autoLookup, deckMode: s.deckMode }
+    draft = { provider: s.provider, keys: { ...s.keys }, models: { ...s.models }, autoLookup: s.autoLookup, deckMode: s.deckMode, tts: { ...s.tts } }
+    ttsOn.checked = s.tts.enabled
+    gemini.input.value = s.tts.geminiKey
+    voiceInput.value = s.tts.voice
+    ttsModelInput.value = s.tts.model
+    repoInput.value = s.tts.githubRepo
+    ghToken.input.value = s.tts.githubToken
+    ttsStatus.textContent = ''
     auto.checked = s.autoLookup
     deckSel.value = s.deckMode
     providerSel.value = s.provider

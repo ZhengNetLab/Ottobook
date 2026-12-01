@@ -4,7 +4,7 @@
 // Each book gets its own sub-deck (Otto生词::<title>) via a per-row deck column, so
 // one file can hold several books (verified with Anki 26.09's importer).
 
-import { normFront, selectedText, type Card } from './cards'
+import { normFront, selectedText, type AudioPart, type Card } from './cards'
 import { findNear } from './dom'
 import { formRows } from './lookup-types'
 
@@ -46,7 +46,29 @@ function sentenceHtml(c: Card): string {
     '</b>' + escapeHtml(c.sentence.slice(i + w.length))
 }
 
-export function cardBack(c: Card): string {
+/** Audio URL for a card part, if it has uploaded audio. */
+export type AudioUrls = (c: Card, part: AudioPart) => string | undefined
+
+// Play button for hosted audio. AnkiDroid cuts <audio> elements off after a moment, but
+// plays `new Audio(url)` from a click fully (tested on AnkiDroid, Anki desktop). Tapping the
+// playing button stops it; another button stops the current one first. The icon and its
+// background follow the card's text colour, so it shows in night mode too.
+// No double quotes anywhere (attributes are single-quoted, the script uses none).
+const PLAY_JS = 'var b=this,a=window.__otto;if(a){a.pause();a.__b.style.opacity=1;window.__otto=null;if(a.__b===b)return}' +
+  'a=new Audio(b.dataset.src);a.__b=b;window.__otto=a;b.style.opacity=.45;' +
+  'a.onended=function(){b.style.opacity=1;window.__otto=null};a.play()'
+const PLAY_STYLE = 'display:inline-flex;align-items:center;justify-content:center;width:1.6em;height:1.6em;' +
+  'padding:0;margin:0 .15em;vertical-align:-.35em;border:none;border-radius:50%;' +
+  'background:rgba(128,128,128,.2);color:inherit;cursor:pointer;transition:opacity .15s'
+const SPEAKER = "<svg viewBox='0 0 24 24' width='1em' height='1em' fill='currentColor' aria-hidden='true'>" +
+  "<path d='M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z" +
+  "M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z'/></svg>"
+
+/** Play button for an audio URL (URL is attribute-escaped). */
+export const playButton = (url: string) =>
+  `<button class='otto-audio' title='朗读' data-src='${escapeHtml(url).replace(/'/g, '&#39;')}' onclick='${PLAY_JS}' style='${PLAY_STYLE}'>${SPEAKER}</button>`
+
+export function cardBack(c: Card, sentenceAudio?: string): string {
   const parts: string[] = [`<div>${escapeHtml(c.meaning)}</div>`]
   const meta = c.pos ? escapeHtml(c.pos) : ''
   const lemma = c.lemma && c.lemma.toLowerCase() !== c.word.toLowerCase() ? `原形 ${escapeHtml(c.lemma)}` : ''
@@ -59,7 +81,7 @@ export function cardBack(c: Card): string {
       forms.map(([label, value]) => `<span style='color:#888'>${label}</span> ${escapeHtml(value)}`).join('<br>')}</div>`)
   }
   if (c.sentence) {
-    parts.push('<hr>', `<div><i>${sentenceHtml(c)}</i></div>`)
+    parts.push('<hr>', `<div><i>${sentenceHtml(c)}</i>${sentenceAudio ? ' ' + playButton(sentenceAudio) : ''}</div>`)
     if (c.translation) parts.push(`<div style='margin-top:4px'>${escapeHtml(c.translation)}</div>`)
   }
   if (c.book) parts.push(`<div style='color:#888;font-size:0.8em;margin-top:6px'>— ${escapeHtml(c.book)}</div>`)
@@ -110,8 +132,10 @@ export function buildAnkiTsv(cards: readonly Card[]): string {
  *   ignores the deck chosen in its import dialog for new cards). false: no deck in the file,
  *   so the user picks the deck when importing. GUIDs are the same either way, so switching
  *   modes never duplicates notes; already-imported notes are updated in their current deck.
+ * @param audio URLs of uploaded audio; cards that have them get play buttons. Same GUIDs, so
+ *   re-importing adds the buttons to notes already in Anki.
  */
-export function buildAnkiText(cards: readonly Card[], format: ExportFormat, perBookDecks = true): string {
+export function buildAnkiText(cards: readonly Card[], format: ExportFormat, perBookDecks = true, audio?: AudioUrls): string {
   const lines = [
     format === 'csv' ? '#separator:comma' : '#separator:tab',
     '#html:true',
@@ -127,9 +151,11 @@ export function buildAnkiText(cards: readonly Card[], format: ExportFormat, perB
     if (seen.has(guid)) continue
     seen.add(guid)
     // A leading '#' would look like a header/comment line to Anki.
-    const front = field(escapeHtml(c.word)).replace(/^#/, '&#35;')
+    const wordAudio = audio?.(c, 'word')
+    const front = field(escapeHtml(c.word)).replace(/^#/, '&#35;') + (wordAudio ? ' ' + playButton(wordAudio) : '')
+    const back = field(cardBack(c, audio?.(c, 'sentence')))
     const tags = ['epub-anki', c.book ? tag(c.book) : ''].filter(Boolean).join(' ')
-    const row = perBookDecks ? [front, field(cardBack(c)), tags, deckName(c.book), guid] : [front, field(cardBack(c)), tags, guid]
+    const row = perBookDecks ? [front, back, tags, deckName(c.book), guid] : [front, back, tags, guid]
     lines.push(format === 'csv' ? row.map(csvField).join(',') : row.join('\t'))
   }
   return lines.join('\n') + '\n'

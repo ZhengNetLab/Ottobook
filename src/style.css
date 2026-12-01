@@ -618,3 +618,16 @@ html, body { overscroll-behavior: none; }
 .ios-share { display: inline-block; vertical-align: -3px; color: var(--accent); }
 #cards-ios-hint { margin: 0; padding: 8px 16px; color: var(--muted); font-size: 12px; line-height: 1.55; border-bottom: 1px solid var(--border); background: var(--hover); }
 #cards-ios-hint b { color: var(--fg); }
+
+/* Card audio */
+.card-play {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 24px; height: 24px; padding: 0; border: none; border-radius: 50%;
+  background: var(--hover); color: var(--fg); font-size: 14px; cursor: pointer; vertical-align: middle;
+}
+.card-play:hover { color: var(--accent); }
+.card-sentence .card-play { width: 20px; height: 20px; font-size: 12px; }
+.card-audio-status { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.card-audio-status.error { color: #d33; }
+.settings-section { margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.settings-section h3 { margin: 0 0 8px; font-size: 14px; }

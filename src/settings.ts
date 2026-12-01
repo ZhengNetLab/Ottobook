@@ -1,6 +1,8 @@
 // User settings (AI provider, API keys, models), stored only on this device.
 
 import { PROVIDERS, type AiConfig, type ProviderName } from './providers.ts'
+import { DEFAULT_TTS_MODEL, DEFAULT_VOICE, type TtsConfig } from './tts.ts'
+import { parseRepo, type GithubConfig } from './github.ts'
 
 export interface Settings {
   provider: ProviderName
@@ -11,14 +13,31 @@ export interface Settings {
   /** Anki deck on export: one deck per book (deck column in the file), or none in the
    *  file so the user picks the deck in Anki's import dialog. */
   deckMode: DeckMode
+  /** Card audio: Gemini TTS, hosted on the user's GitHub Pages repository. */
+  tts: TtsSettings
 }
+
+export interface TtsSettings {
+  /** Generate audio for the front and the sentence when a card is added. */
+  enabled: boolean
+  geminiKey: string
+  /** Empty = default model/voice. */
+  model: string
+  voice: string
+  githubToken: string
+  /** "owner/name" of the public repository whose Pages site serves the audio. */
+  githubRepo: string
+}
+
+export const defaultTts = (): TtsSettings =>
+  ({ enabled: false, geminiKey: '', model: '', voice: '', githubToken: '', githubRepo: '' })
 
 export type DeckMode = 'per-book' | 'choose'
 
 const KEY = 'epub-anki:settings'
 
 class SettingsStore extends EventTarget {
-  #s: Settings = { provider: 'openai', keys: {}, models: {}, autoLookup: false, deckMode: 'per-book' }
+  #s: Settings = { provider: 'openai', keys: {}, models: {}, autoLookup: false, deckMode: 'per-book', tts: defaultTts() }
 
   constructor() {
     super()
@@ -31,6 +50,7 @@ class SettingsStore extends EventTarget {
         this.#s.models = { ...p.models }
         this.#s.autoLookup = p.autoLookup === true
         this.#s.deckMode = p.deckMode === 'choose' ? 'choose' : 'per-book'
+        this.#s.tts = { ...defaultTts(), ...p.tts }
       }
     } catch { /* storage unavailable: defaults */ }
   }
@@ -53,6 +73,22 @@ class SettingsStore extends EventTarget {
     const apiKey = keys[provider]?.trim()
     if (!apiKey) return null
     return { provider, apiKey, model: models[provider]?.trim() || PROVIDERS[provider].defaultModel }
+  }
+
+  /** Gemini TTS config, or null when card audio is off or has no key. */
+  ttsConfig(): TtsConfig | null {
+    const t = this.#s.tts
+    const apiKey = t.geminiKey.trim()
+    if (!t.enabled || !apiKey) return null
+    return { apiKey, model: t.model.trim() || DEFAULT_TTS_MODEL, voice: t.voice.trim() || DEFAULT_VOICE }
+  }
+
+  /** GitHub audio hosting config, or null when not set up. */
+  githubConfig(): GithubConfig | null {
+    const t = this.#s.tts
+    const repo = parseRepo(t.githubRepo)
+    const token = t.githubToken.trim()
+    return repo && token ? { token, repo } : null
   }
 }
 

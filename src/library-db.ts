@@ -31,18 +31,28 @@ export interface BookMeta {
 const DB_NAME = 'epub-anki'
 const BOOKS = 'books'
 const FILES = 'files'
+/** Card audio (MP3 bytes as ArrayBuffer), keyed by file name. Added in DB version 2. */
+const AUDIO = 'audio'
 
 let dbPromise: Promise<IDBDatabase> | null = null
 
 function db(): Promise<IDBDatabase> {
   dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1)
+    const req = indexedDB.open(DB_NAME, 2)
     req.onupgradeneeded = () => {
       const d = req.result
       if (!d.objectStoreNames.contains(BOOKS)) d.createObjectStore(BOOKS, { keyPath: 'id' })
       if (!d.objectStoreNames.contains(FILES)) d.createObjectStore(FILES)
+      if (!d.objectStoreNames.contains(AUDIO)) d.createObjectStore(AUDIO)
     }
-    req.onsuccess = () => resolve(req.result)
+    req.onsuccess = () => {
+      // Let a newer version of the app (in another tab) upgrade the database.
+      req.result.onversionchange = () => {
+        req.result.close()
+        dbPromise = null
+      }
+      resolve(req.result)
+    }
     req.onerror = () => reject(req.error)
   })
   return dbPromise
@@ -148,4 +158,18 @@ export async function deleteBook(id: string) {
   tx.objectStore(BOOKS).delete(id)
   tx.objectStore(FILES).delete(id)
   await committed(tx)
+}
+
+export async function putAudio(name: string, bytes: Uint8Array) {
+  const d = await db()
+  const tx = d.transaction(AUDIO, 'readwrite')
+  // A copy that is exactly the file (the view may be part of a larger buffer).
+  tx.objectStore(AUDIO).put(bytes.slice().buffer, name)
+  await committed(tx)
+}
+
+export async function getAudio(name: string): Promise<Uint8Array | undefined> {
+  const d = await db()
+  const data = await done(d.transaction(AUDIO).objectStore(AUDIO).get(name) as IDBRequest<ArrayBuffer | undefined>)
+  return data ? new Uint8Array(data) : undefined
 }

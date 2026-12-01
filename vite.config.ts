@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { PROVIDERS } from './src/providers.ts'
+import { GEMINI_BASE } from './src/tts.ts'
 
 /**
  * Content-Security-Policy, injected as a <meta> tag (GitHub Pages can't set headers).
@@ -13,7 +14,9 @@ import { PROVIDERS } from './src/providers.ts'
  * Network access is limited to this site and the AI providers' API hosts.
  */
 function csp(): Plugin {
-  const apis = Object.values(PROVIDERS).map((p) => new URL(p.baseUrl).origin)
+  // AI providers, Gemini (card audio) and the GitHub API (uploading card audio).
+  const apis = [...Object.values(PROVIDERS).map((p) => p.baseUrl), GEMINI_BASE, 'https://api.github.com']
+    .map((u) => new URL(u).origin)
   const policy = (dev: boolean) => [
     "default-src 'self'",
     "script-src 'self'",

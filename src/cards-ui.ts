@@ -7,6 +7,8 @@ import { confirmDialog, el, formsList, highlighted } from './dom'
 import { buildAnkiText, DECK, deckName, exportFilename, saveText } from './export'
 import { settings } from './settings'
 import { isIOS } from './platform'
+import { audioEvents, ensureAll, ensureAudio, exportUrl, partState, pendingCount, playClip, type PartState } from './card-audio'
+import type { AudioPart } from './cards'
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!
 
@@ -20,6 +22,10 @@ export interface CardsUI {
   /** Show one book's cards (reading), or null for all cards grouped by book (library). */
   setScope(scope: CardsScope | null): void
 }
+
+const SPEAKER_SVG = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true">' +
+  '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z' +
+  'M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>'
 
 const perBook = () => settings.get().deckMode === 'per-book'
 
@@ -66,7 +72,13 @@ export function initCardsUI(): CardsUI {
     const ios = isIOS()
     const format = ios ? 'csv' : 'tsv'
     const perBookDecks = perBook()
-    void saveText(exportFilename(bookTitle, format), buildAnkiText(list, format, perBookDecks), ios)
+    // Cards whose audio isn't uploaded yet are exported without play buttons; retry them now.
+    const pending = pendingCount(list)
+    if (pending) {
+      ensureAll(list)
+      showNote(`${pending} 张卡片的语音还没上传，这次导出不带语音按钮。上传完成后重新导出即可（Anki 里会更新，不会重复）。`)
+    }
+    void saveText(exportFilename(bookTitle, format), buildAnkiText(list, format, perBookDecks, exportUrl), ios)
   }
   exportBtn.addEventListener('click', () => {
     if (scope) exportCards(cards.forBook(scope.key), scope.title)
@@ -87,6 +99,13 @@ export function initCardsUI(): CardsUI {
     if (e.key === 'Escape' && drawer.classList.contains('show') && !editing && !document.querySelector('dialog[open]')) close()
   })
 
+  const showNote = (message: string) => {
+    clearTimeout(toastTimer)
+    toast.replaceChildren(message)
+    toast.hidden = false
+    toastTimer = window.setTimeout(() => { toast.hidden = true }, 8000)
+  }
+
   const showUndo = (message: string, undo: () => void) => {
     clearTimeout(toastTimer)
     const btn = el('button', 'link-btn', '撤销')
@@ -103,6 +122,9 @@ export function initCardsUI(): CardsUI {
     const li = el('li', 'card-item')
     const front = el('div', 'card-front')
     front.append(el('span', 'card-word', c.word))
+    const wordState = partState(c, 'word')
+    const wordPlay = playBtn(wordState)
+    if (wordPlay) front.append(wordPlay)
     if (c.pos) front.append(el('span', 'card-meta', c.pos))
     li.append(front, el('div', 'card-meaning', c.meaning))
     if (c.note) li.append(el('div', 'card-note', c.note))
@@ -111,8 +133,12 @@ export function initCardsUI(): CardsUI {
     if (c.sentence) {
       const p = el('p', 'card-sentence')
       p.append(highlighted(c.sentence, selectedText(c), c.offset))
+      const sentencePlay = playBtn(partState(c, 'sentence'))
+      if (sentencePlay) p.append(' ', sentencePlay)
       li.append(p)
     }
+    const audio = audioStatus(c)
+    if (audio) li.append(audio)
     const foot = el('div', 'card-foot')
     if (dupes.has(c.id)) {
       const tag = el('span', 'card-dupe', '重复：本书已有同样正面，导出时跳过')
@@ -181,6 +207,8 @@ export function initCardsUI(): CardsUI {
       }
       editing = null
       cards.update(c.id, { word: w, meaning: meaning.input.value.trim(), note: note.input.value.trim() })
+      // A changed front needs new speech (the old file stays: cards in Anki may still use it).
+      void ensureAudio(c.id)
     })
     cancel.addEventListener('click', done)
     form.addEventListener('keydown', (e) => {
@@ -193,6 +221,41 @@ export function initCardsUI(): CardsUI {
     })
     requestAnimationFrame(() => word.input.focus())
     return li
+  }
+
+  /** Speaker button for a part with audio on this device. */
+  const playBtn = (st: PartState) => {
+    if (st.kind !== 'local' && st.kind !== 'ready') return null
+    const b = el('button', 'card-play')
+    b.type = 'button'
+    b.title = '播放'
+    b.innerHTML = SPEAKER_SVG
+    b.addEventListener('click', async () => {
+      if (!(await playClip(st.clip))) showNote('本机找不到这段语音')
+    })
+    return b
+  }
+
+  /** One line about audio that isn't ready, with a button to (re)try. */
+  const audioStatus = (c: Card) => {
+    const parts: AudioPart[] = ['word', 'sentence']
+    const states = parts.map((p) => partState(c, p))
+    const has = (k: PartState['kind']) => states.some((s) => s.kind === k)
+    const line = el('div', 'card-audio-status')
+    const retry = (label: string) => {
+      const b = el('button', 'link-btn', label)
+      b.addEventListener('click', () => void ensureAudio(c.id))
+      return b
+    }
+    const err = states.find((s) => s.kind === 'error')
+    if (has('busy')) line.append('语音生成/上传中…')
+    else if (err?.kind === 'error') {
+      line.classList.add('error')
+      line.append(`语音出错：${err.message} `, retry('重试'))
+    } else if (has('missing')) line.append(retry('生成语音'))
+    else if (has('local') && settings.githubConfig()) line.append('语音还没上传到 GitHub ', retry('上传'))
+    else return null
+    return line
   }
 
   const item = (c: Card) => (c.id === editing ? editItem(c) : viewItem(c))
@@ -244,6 +307,8 @@ export function initCardsUI(): CardsUI {
   }
 
   cards.addEventListener('change', render)
+  // Audio progress: don't re-render while a card is being edited (it would drop the typing).
+  audioEvents.addEventListener('change', () => { if (!editing) render() })
   settings.addEventListener('change', render)
   render()
 

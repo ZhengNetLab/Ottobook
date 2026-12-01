@@ -6,13 +6,14 @@
 1. **AI 查词**：选中词语 → 浏览器直接调用 AI（用户自己的 key）给出该词在当前句子语境中的释义。
 2. **制卡导出**：把词语（正面）+ 释义（背面）加入卡片列表，导出为 Anki 可直接导入的 TSV 文件。
 
-联网只用于调用 AI；网页本身由 service worker 缓存，离线可打开。
+联网只用于调用 AI（和生成、上传卡片语音）；网页本身由 service worker 缓存，离线可打开。
 
 ## 技术栈
 
 - 前端：Vite + TypeScript，原生 DOM，不用框架。
 - EPUB 渲染：[foliate-js](https://github.com/johnfactotum/foliate-js)（MIT，npm 包 `foliate-js`）。
   通过 `<foliate-view>` 自定义元素使用；类型声明在 `src/foliate.d.ts`，只声明用到的部分。
+- 卡片语音：Gemini TTS + GitHub Pages 托管，见下方"卡片语音"。
 - AI（`src/ai.ts` 请求与解析，`src/providers.ts` 服务商配置）：OpenAI 或 DeepSeek，
   均走 OpenAI 兼容的 `/chat/completions` + JSON 输出模式，**由浏览器直接请求**（两家都允许 CORS）。
   - key、服务商、模型由用户在设置面板（`src/settings-ui.ts`）填写，存在本机 localStorage（`epub-anki:settings`）。
@@ -146,6 +147,25 @@
 - 桌面选词：`watchSelection` 在 pointerup 后 10ms 报告选区；之后异步到达的 selectionchange 不得取消这次
   快速报告（否则"查词"按钮要等 300ms 才出现）。`LookupUI.onSelection` 对同一选区的重复报告不关闭已打开的面板。
 
+## 卡片语音（Gemini TTS + GitHub Pages 托管）
+
+- 设置里"卡片语音"（`settings.tts`）：开关、Gemini key、声音（默认 Kore）、模型（默认 `gemini-3.1-flash-tts-preview`，
+  未用真 key 验证过；换模型先查 `GET /v1beta/models`）、GitHub 仓库（`owner/name`）和 fine-grained token。"测试语音"会朗读一句并检查仓库可写。
+- 流程（`src/card-audio.ts`）：加入卡片 → 后台对正面（`word`）和原句各一段：`src/tts.ts` 调 Gemini
+  （`generateContent` + `responseModalities: AUDIO`，返回 24kHz 16-bit 裸 PCM）→ lamejs（`@breezystack/lamejs`，LGPL，
+  动态 import 单独分块）编码成 32kbps MP3（约 4KB/秒）→ 存 IndexedDB `audio` store（库版本 2，ArrayBuffer）→
+  `src/github.ts` 用 Contents API 提交到仓库 `a/<文件名>`（上传串行，避免并发提交 409）。
+  文件名 = sha256(模型+声音+语言+文字) 前 16 位：同样文字只生成一次；编辑正面后自动生成新文件，旧文件不删（Anki 里的卡可能还在用）。
+  `Card.audio = { word?, sentence? }`，每段 `{ file, text, repo? }`，`repo` 表示已上传到哪个仓库。卡片还存 `lang`（书的语言，朗读提示词用）。
+- 抽屉里正面/例句旁有播放按钮（从 IndexedDB 播，离线可用）；未完成/出错时显示"生成语音/上传/重试"。
+- 导出：已上传的段在正面末尾、例句后加播放按钮（`playButton()`，`src/export.ts`），链接为 `https://<owner>.github.io/<repo>/a/<文件>`。
+  未上传的卡这次导出不带按钮，并提示上传完成后重新导出（GUID 不变，anki 26.09.4 实测：重新导入会更新已有笔记加上按钮，不重复）。
+- **为什么是 `<button onclick="new Audio(url).play()">` 而不是 `<audio>`**：用户真机实测 AnkiDroid 里 `<audio>`
+  元素（含 data: 内嵌、各种格式、preload）都只响一下就停，桌面 Anki 正常；只有脚本 `new Audio()` 能播完。
+  `[sound:]` 需要媒体文件进 collection.media，文本导入做不到（要 .apkg）。按钮颜色用 `currentColor`，夜间模式可见。
+  字段里仍不出现双引号（属性单引号、脚本里不用引号）。复习时要联网；仓库必须公开；Pages 部署约 1 分钟后链接才可用。
+- 测试用仓库：`ZhengNetLab/ottobook-audio`（Pages 已开，`a/test-*.mp3`、`a/diag/` 是格式诊断用的测试音频）。
+
 ## 手机（安卓）适配
 
 - **触屏不用原生选区**（`src/touch-select.ts`）：原生选区会让安卓 Chrome 弹出自带菜单（复制/分享/网页搜索）
@@ -214,6 +234,7 @@
 18. [x] 设置里可选牌组模式（每本书自动 / 导入时自己选）
 19. [x] 去掉音标；名词正面带定冠词（die Frau）；不规则动词背面给出现在时/过去式/现在完成时变位
 20. [x] 设置里的"同步"按钮：一键更新到最新部署版本
+21. [x] 卡片语音：Gemini TTS 生成正面/例句语音，上传到 GitHub Pages，导出的卡片带播放按钮
 
 ## 命令
 

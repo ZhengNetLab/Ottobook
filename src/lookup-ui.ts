@@ -7,6 +7,7 @@ import { openSettings } from './settings-ui'
 import { settings } from './settings'
 import { el, formsList, highlighted } from './dom'
 import { cards } from './cards'
+import { ensureAudio } from './card-audio'
 
 const MARGIN = 8
 
@@ -184,10 +185,12 @@ export class LookupUI {
     }
     sync()
     add.addEventListener('click', () => {
-      cards.add({
+      const card = cards.add({
         ...r, word: front, selected: info.text, sentence: info.sentence, offset: info.offset,
-        book: this.#book.title, bookId: this.#book.id,
+        book: this.#book.title, bookId: this.#book.id, lang: info.lang || undefined,
       })
+      // Speech for the front and sentence, in the background (when turned on in settings).
+      void ensureAudio(card.id)
       sync()
     })
     const actions = el('div', 'lookup-actions')

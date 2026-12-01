@@ -19,8 +19,25 @@ export interface Card extends LookupResult {
   book: string
   /** Library id of that book. Missing on cards made before per-book lists (see linkLegacy). */
   bookId?: string
+  /** Book language (BCP 47, e.g. "de"), for text-to-speech. Missing on older cards. */
+  lang?: string
+  /** Generated speech for the front and the sentence (see card-audio.ts). */
+  audio?: CardAudio
   createdAt: number
 }
+
+export type AudioPart = 'word' | 'sentence'
+
+export interface AudioClip {
+  /** MP3 file name (also its key in IndexedDB and its path in the GitHub repo). */
+  file: string
+  /** The text it speaks; when the front is edited this no longer matches and it's regenerated. */
+  text: string
+  /** Repository ("owner/name") it was uploaded to; missing until uploaded. */
+  repo?: string
+}
+
+export type CardAudio = Partial<Record<AudioPart, AudioClip>>
 
 /** Which book's list a card belongs to: its library id, or its title for unlinked cards. */
 export const bookKey = (c: { bookId?: string; book: string }) => c.bookId ?? `title:${c.book}`
@@ -32,7 +49,7 @@ export interface CardGroup {
   cards: Card[]
 }
 
-export type CardInput = Omit<Card, 'id' | 'createdAt'>
+export type CardInput = Omit<Card, 'id' | 'createdAt' | 'audio'>
 export type CardPatch = Partial<Pick<Card, 'word' | 'meaning' | 'note'>>
 
 const KEY = 'epub-anki:cards'
@@ -139,6 +156,18 @@ class CardStore extends EventTarget {
     if (!card) return
     Object.assign(card, patch)
     this.#changed()
+  }
+
+  /** Record a card's generated audio (doesn't touch the card's text). */
+  setAudio(id: string, part: AudioPart, clip: AudioClip) {
+    const card = this.#cards.find((c) => c.id === id)
+    if (!card) return
+    card.audio = { ...card.audio, [part]: clip }
+    this.#changed()
+  }
+
+  get(id: string): Card | undefined {
+    return this.#cards.find((c) => c.id === id)
   }
 
   /** Remove a card; returns what's needed to undo. */
