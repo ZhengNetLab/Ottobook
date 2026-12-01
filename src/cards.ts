@@ -35,6 +35,8 @@ export interface AudioClip {
   text: string
   /** Repository ("owner/name") it was uploaded to; missing until uploaded. */
   repo?: string
+  /** Encoding version (AUDIO_VERSION in tts.ts); older clips are regenerated. */
+  v?: number
 }
 
 export type CardAudio = Partial<Record<AudioPart, AudioClip>>

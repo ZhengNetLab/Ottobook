@@ -155,7 +155,8 @@
   （3.8 模型只能用 Interactions API：`POST /v1beta/interactions`，`input` 里的文字带 `speech_metadata.style` 注明朗读风格，
   `generation_config.speech_config: [{ voice }]`（单人是数组）；音频在 `steps[type=model_output].content[type=audio].data`，
   默认是 WAV（24kHz 16-bit 单声道），`decodePcm()` 解析 RIFF 头，也兼容无头 L16；语言自动识别）→ lamejs（`@breezystack/lamejs`，LGPL，
-  动态 import 单独分块）编码成 32kbps MP3（约 4KB/秒）→ 存 IndexedDB `audio` store（库版本 2，ArrayBuffer）→
+  动态 import 单独分块）编码成 48kbps MP3（约 6KB/秒；**lamejs 对 24kHz 输入在 24/32kbps 时输出静音**，40 起正常，已在 Chrome 里解码验证；
+  `AUDIO_VERSION` 写进文件名和每段 `v`，旧版本的语音会自动重新生成；"测试语音"会把 MP3 解码回来检查不是静音）→ 存 IndexedDB `audio` store（库版本 2，ArrayBuffer）→
   `src/github.ts` 用 Contents API 提交到仓库 `a/<文件名>`（上传串行，避免并发提交 409）。
   文件名 = sha256(模型+声音+语言+文字) 前 16 位：同样文字只生成一次；编辑正面后自动生成新文件，旧文件不删（Anki 里的卡可能还在用）。
   `Card.audio = { word?, sentence? }`，每段 `{ file, text, repo? }`，`repo` 表示已上传到哪个仓库。卡片还存 `lang`（书的语言，朗读提示词用）。

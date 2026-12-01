@@ -97,10 +97,18 @@ function toInt16(bytes: Uint8Array, offset: number, length: number): Int16Array 
   return new Int16Array(bytes.slice(offset, offset + (length & ~1)).buffer)
 }
 
-/** Encode mono PCM as a 32 kbps MP3 (~4 KB per second of speech). lamejs is loaded on first use. */
+/**
+ * Bumped when the encoding changes, so clips made the old way are regenerated (it's part of
+ * the file name and stored on each clip). v1 was 32 kbps, which came out silent: lamejs at a
+ * 24 kHz input produces empty frames at 24/32 kbps (40 kbps and up are fine; tested in Chrome
+ * by decoding the MP3 back).
+ */
+export const AUDIO_VERSION = 2
+
+/** Encode mono PCM as a 48 kbps MP3 (~6 KB per second of speech). lamejs is loaded on first use. */
 export async function encodeMp3(pcm: Int16Array, rate: number): Promise<Uint8Array> {
   const { Mp3Encoder } = await import('@breezystack/lamejs')
-  const enc = new Mp3Encoder(1, rate, 32)
+  const enc = new Mp3Encoder(1, rate, 48)
   const chunks: Uint8Array[] = []
   for (let i = 0; i < pcm.length; i += 1152) chunks.push(enc.encodeBuffer(pcm.subarray(i, i + 1152)))
   chunks.push(enc.flush())
@@ -115,7 +123,7 @@ export async function encodeMp3(pcm: Int16Array, rate: number): Promise<Uint8Arr
 
 /** Audio file name: hash of what determines the sound, so the same text is generated once. */
 export async function audioFileName(text: string, lang: string | undefined, cfg: Pick<TtsConfig, 'model' | 'voice'>): Promise<string> {
-  const key = `${cfg.model}\u0000${cfg.voice}\u0000${lang ?? ''}\u0000${text.trim()}`
+  const key = `v${AUDIO_VERSION}\u0000${cfg.model}\u0000${cfg.voice}\u0000${lang ?? ''}\u0000${text.trim()}`
   const bytes = new TextEncoder().encode(key)
   let hex: string
   if (crypto.subtle) {

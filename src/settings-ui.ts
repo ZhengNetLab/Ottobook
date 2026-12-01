@@ -10,6 +10,19 @@ import { BUILD_TIME, formatBuild, latestBuild, syncApp } from './update'
 
 let dialog: HTMLDialogElement | null = null
 
+/** Decode an MP3 and tell whether it's (nearly) silent. False when it can't be checked. */
+async function mp3Silent(mp3: Uint8Array): Promise<boolean> {
+  try {
+    const buf = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(mp3.slice().buffer)
+    const d = buf.getChannelData(0)
+    let peak = 0
+    for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]))
+    return peak < 0.01
+  } catch {
+    return false
+  }
+}
+
 function build(): HTMLDialogElement {
   const d = el('dialog', 'settings-dialog')
   const form = el('form')
@@ -179,6 +192,8 @@ function build(): HTMLDialogElement {
       let peak = 0
       for (const x of pcm) peak = Math.max(peak, Math.abs(x))
       if (peak < 300) throw new Error(`Gemini 返回的音频是静音（${(pcm.length / rate).toFixed(1)} 秒）`)
+      // And the MP3 itself (an encoder setting once produced silent MP3s from good audio).
+      if (await mp3Silent(mp3)) throw new Error('生成的 MP3 是静音（编码出错），请把这条信息告诉开发者')
       // Autoplay is usually blocked here: the tap was several seconds ago. The ▶ button always works.
       const autoplayed = await playTest()
       let msg = `✓ 语音可用（用时 ${secs} 秒，${(pcm.length / rate).toFixed(1)} 秒音频，${Math.round(mp3.length / 1024)} KB）` +

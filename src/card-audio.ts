@@ -6,7 +6,7 @@ import { cards, type AudioClip, type AudioPart, type Card } from './cards'
 import { audioUrl, uploadAudio } from './github'
 import { getAudio, putAudio } from './library-db'
 import { settings } from './settings'
-import { audioFileName, encodeMp3, synthesize } from './tts'
+import { AUDIO_VERSION, audioFileName, encodeMp3, synthesize } from './tts'
 
 const PARTS: AudioPart[] = ['word', 'sentence']
 
@@ -35,7 +35,8 @@ export function partState(c: Card, part: AudioPart): PartState {
   const k = `${c.id}:${part}`
   if (busy.has(k)) return { kind: 'busy' }
   const clip = c.audio?.[part]
-  const current = clip && clip.text === text ? clip : undefined
+  // A clip is stale when the text changed (front edited) or it was encoded the old way.
+  const current = clip && clip.text === text && clip.v === AUDIO_VERSION ? clip : undefined
   const err = errors.get(k)
   if (err) return { kind: 'error', message: err }
   if (!current) return settings.ttsConfig() ? { kind: 'missing' } : { kind: 'none' }
@@ -65,14 +66,14 @@ function ensurePart(id: string, part: AudioPart): Promise<void> {
     try {
       const text = textOf(card, part)
       let clip = card.audio?.[part]
-      if (!clip || clip.text !== text) {
+      if (!clip || clip.text !== text || clip.v !== AUDIO_VERSION) {
         if (!tts) return
         const file = await audioFileName(text, card.lang, tts)
         if (!(await getAudio(file))) {
           const { pcm, rate } = await synthesize(text, card.lang, tts)
           await putAudio(file, await encodeMp3(pcm, rate))
         }
-        clip = { file, text }
+        clip = { file, text, v: AUDIO_VERSION }
         cards.setAudio(id, part, clip)
       }
       if (gh && clip.repo !== gh.repo) {
