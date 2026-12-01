@@ -149,10 +149,12 @@
 
 ## 卡片语音（Gemini TTS + GitHub Pages 托管）
 
-- 设置里"卡片语音"（`settings.tts`）：开关、Gemini key、声音（默认 Kore）、模型（默认 `gemini-3.1-flash-tts-preview`，
-  未用真 key 验证过；换模型先查 `GET /v1beta/models`）、GitHub 仓库（`owner/name`）和 fine-grained token。"测试语音"会朗读一句并检查仓库可写。
+- 设置里"卡片语音"（`settings.tts`）：开关、Gemini key、声音（默认 Kore）、模型（默认 `gemini-3.8-flash-tts`，音质最好；
+  `gemini-3.8-flash-lite-tts` 更便宜。2.5/3.1 预览版 TTS 于 2026-12-18 停用。未用真 key 验证过）、GitHub 仓库（`owner/name`）和 fine-grained token。"测试语音"会朗读一句并检查仓库可写。
 - 流程（`src/card-audio.ts`）：加入卡片 → 后台对正面（`word`）和原句各一段：`src/tts.ts` 调 Gemini
-  （`generateContent` + `responseModalities: AUDIO`，返回 24kHz 16-bit 裸 PCM）→ lamejs（`@breezystack/lamejs`，LGPL，
+  （3.8 模型只能用 Interactions API：`POST /v1beta/interactions`，`input` 里的文字带 `speech_metadata.style` 注明朗读风格，
+  `generation_config.speech_config: [{ voice }]`（单人是数组）；音频在 `steps[type=model_output].content[type=audio].data`，
+  默认是 WAV（24kHz 16-bit 单声道），`decodePcm()` 解析 RIFF 头，也兼容无头 L16；语言自动识别）→ lamejs（`@breezystack/lamejs`，LGPL，
   动态 import 单独分块）编码成 32kbps MP3（约 4KB/秒）→ 存 IndexedDB `audio` store（库版本 2，ArrayBuffer）→
   `src/github.ts` 用 Contents API 提交到仓库 `a/<文件名>`（上传串行，避免并发提交 409）。
   文件名 = sha256(模型+声音+语言+文字) 前 16 位：同样文字只生成一次；编辑正面后自动生成新文件，旧文件不删（Anki 里的卡可能还在用）。

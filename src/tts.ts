@@ -1,10 +1,14 @@
 // Text-to-speech for card audio: Gemini TTS (called from the browser with the user's own
-// key) returns raw 16-bit mono PCM, which is encoded to a small MP3 here.
+// key) via the Interactions API. It returns WAV (24 kHz 16-bit mono); the PCM samples are
+// encoded to a small MP3 here.
+// The 2.5/3.1 preview TTS models (generateContent API) shut down on 2026-12-18; the 3.8 models
+// replace them and are only used through POST /v1beta/interactions.
 
 export const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta'
-export const TTS_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts']
+/** Flash: best voice quality ("maximum acoustic fidelity"); Flash-Lite: cheaper and faster. */
+export const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']
 export const DEFAULT_TTS_MODEL = TTS_MODELS[0]
-/** A few of Gemini's prebuilt voices (any voice name can be typed). */
+/** A few of Gemini's 30 prebuilt voices (any voice name can be typed). */
 export const TTS_VOICES = ['Kore', 'Charon', 'Puck', 'Aoede', 'Leda', 'Orus', 'Zephyr', 'Fenrir']
 export const DEFAULT_VOICE = 'Kore'
 
@@ -14,54 +18,83 @@ export interface TtsConfig {
   voice: string
 }
 
-const LANG_NAMES: Record<string, string> = {
-  de: 'German', en: 'English', fr: 'French', es: 'Spanish', it: 'Italian', nl: 'Dutch',
-  pt: 'Portuguese', ru: 'Russian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese',
-}
+/** Delivery style (sent separately from the text, so it is never read aloud). The language
+ *  is detected from the text. */
+const STYLE = 'clear, natural, slightly slow pace, like a language teacher reading for a learner'
 
-/** The instruction plus the text. Gemini TTS follows a short style prefix and reads only the text after it. */
-function prompt(text: string, lang?: string): string {
-  const name = lang ? LANG_NAMES[lang.toLowerCase().split('-')[0]] : undefined
-  return `Read aloud clearly at a natural, slightly slow pace${name ? `, in ${name}` : ''}: ${text}`
-}
-
-/** Speak `text`; returns 16-bit mono PCM and its sample rate. */
-export async function synthesize(text: string, lang: string | undefined, cfg: TtsConfig): Promise<{ pcm: Int16Array; rate: number }> {
+/** Speak `text`; returns 16-bit mono PCM and its sample rate. `lang` is kept for the file
+ *  name (cache key) but the model detects the language itself. */
+export async function synthesize(text: string, _lang: string | undefined, cfg: TtsConfig): Promise<{ pcm: Int16Array; rate: number }> {
   let res: Response
   try {
-    res = await fetch(`${GEMINI_BASE}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+    res = await fetch(`${GEMINI_BASE}/interactions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt(text, lang) }] }],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.voice } } },
-        },
+        model: cfg.model,
+        input: [{
+          type: 'user_input',
+          content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: STYLE }] }],
+        }],
+        response_format: { type: 'audio' },
+        // Single speaker: an array (multi-speaker uses an object).
+        generation_config: { speech_config: [{ voice: cfg.voice }] },
       }),
     })
   } catch {
     throw new Error('语音请求失败（网络不通？）')
   }
-  const body = await res.json().catch(() => null) as GeminiResponse | null
+  const body = await res.json().catch(() => null) as InteractionResponse | null
   if (!res.ok) {
     const msg = body?.error?.message
-    if (res.status === 400 && /api key/i.test(msg ?? '')) throw new Error('Gemini API key 无效')
+    if ((res.status === 400 || res.status === 403) && /api key/i.test(msg ?? '')) throw new Error('Gemini API key 无效')
+    if (res.status === 404) throw new Error(`Gemini 没有这个语音模型：${cfg.model}`)
     throw new Error(`Gemini 语音出错（${res.status}）${msg ? `：${msg}` : ''}`)
   }
-  const data = body?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData
-  if (!data?.data) throw new Error('Gemini 没有返回音频')
-  const rate = Number(/rate=(\d+)/.exec(data.mimeType ?? '')?.[1]) || 24000
-  const bin = atob(data.data)
+  const audio = (body?.steps ?? [])
+    .filter((s) => s.type === 'model_output')
+    .flatMap((s) => s.content ?? [])
+    .filter((c) => c.type === 'audio' && c.data)
+    .at(-1)
+  if (!audio?.data) throw new Error('Gemini 没有返回音频')
+  const bin = atob(audio.data)
   const bytes = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-  // L16 is little-endian on the wire from Gemini, same as every platform we run on.
-  return { pcm: new Int16Array(bytes.buffer, 0, bytes.length >> 1), rate }
+  return decodePcm(bytes, audio.sample_rate)
 }
 
-interface GeminiResponse {
+interface InteractionResponse {
   error?: { message?: string }
-  candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> } }>
+  steps?: Array<{ type?: string; content?: Array<{ type?: string; data?: string; mime_type?: string; sample_rate?: number }> }>
+}
+
+/** 16-bit PCM from a WAV file (RIFF header, the default) or headerless L16 (little-endian). */
+export function decodePcm(bytes: Uint8Array, sampleRate = 24000): { pcm: Int16Array; rate: number } {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const tag = (o: number) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3])
+  if (bytes.length < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') {
+    return { pcm: toInt16(bytes, 0, bytes.length), rate: sampleRate }
+  }
+  let rate = sampleRate
+  for (let o = 12; o + 8 <= bytes.length;) {
+    const id = tag(o)
+    const size = v.getUint32(o + 4, true)
+    if (id === 'fmt ') {
+      if (v.getUint16(o + 8 + 2, true) !== 1 || v.getUint16(o + 8 + 14, true) !== 16) throw new Error('Gemini 返回的不是单声道 16 位音频')
+      rate = v.getUint32(o + 8 + 4, true)
+    } else if (id === 'data') {
+      // Streaming writers may leave the size as 0 or 0xFFFFFFFF: then it runs to the end.
+      const len = size && o + 8 + size <= bytes.length ? size : bytes.length - o - 8
+      return { pcm: toInt16(bytes, o + 8, len), rate }
+    }
+    o += 8 + size + (size & 1)
+  }
+  throw new Error('Gemini 返回的音频格式无法识别')
+}
+
+/** Copy (the offset may be odd, which Int16Array views don't allow). Little-endian, like every platform we run on. */
+function toInt16(bytes: Uint8Array, offset: number, length: number): Int16Array {
+  return new Int16Array(bytes.slice(offset, offset + (length & ~1)).buffer)
 }
 
 /** Encode mono PCM as a 32 kbps MP3 (~4 KB per second of speech). lamejs is loaded on first use. */
