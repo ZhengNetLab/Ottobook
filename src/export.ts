@@ -57,10 +57,10 @@ export type AudioUrls = (c: Card, part: AudioPart) => string | undefined
 const PLAY_JS = 'var b=this,a=window.__otto;if(a){a.pause();a.__b.style.opacity=1;window.__otto=null;if(a.__b===b)return}' +
   'a=new Audio(b.dataset.src);a.__b=b;window.__otto=a;b.style.opacity=.45;' +
   'a.onended=function(){b.style.opacity=1;window.__otto=null};a.play()'
-const PLAY_STYLE = 'display:inline-flex;align-items:center;justify-content:center;width:1.6em;height:1.6em;' +
-  'padding:0;margin:0 .15em;vertical-align:-.35em;border:none;border-radius:50%;' +
+const PLAY_STYLE = 'display:inline-flex;align-items:center;justify-content:center;width:2.2em;height:2.2em;' +
+  'padding:0;margin:0 .2em;vertical-align:middle;border:none;border-radius:50%;' +
   'background:rgba(128,128,128,.2);color:inherit;cursor:pointer;transition:opacity .15s'
-const SPEAKER = "<svg viewBox='0 0 24 24' width='1em' height='1em' fill='currentColor' aria-hidden='true'>" +
+const SPEAKER = "<svg viewBox='0 0 24 24' width='1.4em' height='1.4em' fill='currentColor' aria-hidden='true'>" +
   "<path d='M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z" +
   "M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z'/></svg>"
 
