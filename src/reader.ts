@@ -7,7 +7,8 @@ import { LookupUI } from './lookup-ui'
 import type { FoliateView, LoadDetail, RelocateDetail } from './types'
 import { formatContributor, formatLang, titleFromFileName } from './book-meta'
 import { bookCss, MARGINS, readingPrefs } from './reading-prefs'
-import { decodeTxt, isTxt, makeTxtBook } from './txt'
+import { decodeText, textFormat } from './text-book'
+import { makeTxtBook } from './txt'
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!
 
@@ -45,16 +46,18 @@ export async function openBook(file: File | string, opts: OpenOptions = {}): Pro
   const fileName = typeof file === 'string'
     ? decodeURIComponent(new URL(file, document.baseURI).pathname.split('/').pop() ?? '')
     : file.name
-  const txt = isTxt(fileName)
+  const format = textFormat(fileName)
   const container = $('#viewer')
   const view = document.createElement('foliate-view') as FoliateView
   container.append(view)
 
   try {
-    if (txt) {
+    if (format) {
       const source = typeof file === 'string' ? await fetch(file) : file
       if ('ok' in source && !source.ok) throw new Error(`${source.status} ${source.statusText}`)
-      await view.open(makeTxtBook(fileName, decodeTxt(await source.arrayBuffer())))
+      const text = decodeText(await source.arrayBuffer(), format)
+      const makeBook = format === 'md' ? (await import('./markdown')).makeMarkdownBook : makeTxtBook
+      await view.open(makeBook(fileName, text))
     } else await view.open(file)
   } catch (e) {
     view.remove()
@@ -72,7 +75,7 @@ export async function openBook(file: File | string, opts: OpenOptions = {}): Pro
 
   const title = formatLang(book.metadata?.title) || titleFromFileName(fileName)
   const author = formatContributor(book.metadata?.author)
-  const key = txt ? `epub-anki:pos:txt:${fileName}` : posKey(title, author)
+  const key = format ? `epub-anki:pos:${format}:${fileName}` : posKey(title, author)
   const rawLang = book.metadata?.language
   const lang = (Array.isArray(rawLang) ? rawLang[0] : rawLang) ?? ''
 
@@ -109,6 +112,13 @@ export async function openBook(file: File | string, opts: OpenOptions = {}): Pro
     e.preventDefault()
   }
   document.addEventListener('keydown', onKey, { signal })
+  if (format === 'md') {
+    view.addEventListener('external-link', (e) => {
+      e.preventDefault()
+      const { href } = (e as CustomEvent<{ href: string }>).detail
+      window.open(href, '_blank', 'noopener,noreferrer')
+    }, { signal })
+  }
 
   // Book content lives in iframes; attach handlers to each section document as it loads.
   view.addEventListener('load', (e) => {
@@ -173,8 +183,9 @@ export async function openBook(file: File | string, opts: OpenOptions = {}): Pro
     })
     tocNav.append(tocView.element)
   }
-  tocBtn.hidden = txt
-  tocBtn.disabled = txt
+  const hasToc = !format || Boolean(book.toc?.length)
+  tocBtn.hidden = !hasToc
+  tocBtn.disabled = !hasToc
   tocBtn.addEventListener('click', openSidebar, { signal })
   dim.addEventListener('click', closeSidebar, { signal })
 

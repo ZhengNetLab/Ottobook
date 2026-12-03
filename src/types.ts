@@ -27,6 +27,8 @@ export interface SectionBook extends Book {
     load(): string
     unload(): void
   }>
+  resolveHref?(href: string): { index: number; anchor(doc: Document): Node | null } | undefined
+  isExternal?(href: string): boolean
   splitTOCHref(href: string): [id: string, fragment?: string]
   getTOCFragment(doc: Document, fragment?: string): Node | null
 }

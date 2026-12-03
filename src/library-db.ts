@@ -7,7 +7,7 @@
 
 import { makeBook } from 'foliate-js/view.js'
 import { formatContributor, formatLang, titleFromFileName } from './book-meta'
-import { decodeTxt, isTxt } from './txt'
+import { decodeText, textFormat } from './text-book'
 
 export interface BookMeta {
   /** SHA-256 of the file (so adding the same file twice is a no-op). */
@@ -93,7 +93,8 @@ export async function getFile(meta: BookMeta): Promise<File> {
   const d = await db()
   const data = await done(d.transaction(FILES).objectStore(FILES).get(meta.id) as IDBRequest<ArrayBuffer | Blob | undefined>)
   if (!data) throw new Error('这本书的文件不见了，请重新添加')
-  const type = isTxt(meta.fileName) ? 'text/plain' : 'application/epub+zip'
+  const format = textFormat(meta.fileName)
+  const type = format === 'md' ? 'text/markdown' : format === 'txt' ? 'text/plain' : 'application/epub+zip'
   return new File([data], meta.fileName, { type })
 }
 
@@ -109,13 +110,15 @@ async function fileId(file: File, bytes: ArrayBuffer): Promise<string> {
 /** Add a book file. Returns its metadata and whether it was already in the library. */
 export async function addBook(file: File): Promise<{ meta: BookMeta; existed: boolean }> {
   const bytes = await file.arrayBuffer()
-  const id = await fileId(file, bytes)
+  const format = textFormat(file.name)
+  const hash = await fileId(file, bytes)
+  // Markdown and TXT can contain identical bytes and still need distinct reading positions.
+  const id = format === 'md' ? `md:${hash}` : hash
   const existing = await getBook(id)
   if (existing) return { meta: existing, existed: true }
 
-  const txt = isTxt(file.name)
-  if (txt) decodeTxt(bytes)
-  const book = txt ? undefined : await makeBook(file)
+  if (format) decodeText(bytes, format)
+  const book = format ? undefined : await makeBook(file)
   let cover: Blob | undefined
   try {
     cover = (await book?.getCover?.()) ?? undefined
