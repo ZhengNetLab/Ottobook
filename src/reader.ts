@@ -5,8 +5,9 @@ import { enableTouchSelect } from './touch-select'
 import { isTouchDevice } from './platform'
 import { LookupUI } from './lookup-ui'
 import type { FoliateView, LoadDetail, RelocateDetail } from './types'
-import { formatContributor, formatLang } from './book-meta'
+import { formatContributor, formatLang, titleFromFileName } from './book-meta'
 import { bookCss, MARGINS, readingPrefs } from './reading-prefs'
+import { decodeTxt, isTxt, makeTxtBook } from './txt'
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!
 
@@ -34,19 +35,27 @@ export interface Reader {
 export interface OpenOptions {
   /** Library id, so cards made while reading go to this book's list. */
   bookId?: string
-  /** Where to resume (EPUB CFI); defaults to the start of the text. */
+  /** Where to resume (CFI); defaults to the start of the text. */
   lastLocation?: string
   /** Called on every page change with the position and overall progress (0..1). */
   onLocation?: (cfi: string, fraction: number) => void
 }
 
 export async function openBook(file: File | string, opts: OpenOptions = {}): Promise<Reader> {
+  const fileName = typeof file === 'string'
+    ? decodeURIComponent(new URL(file, document.baseURI).pathname.split('/').pop() ?? '')
+    : file.name
+  const txt = isTxt(fileName)
   const container = $('#viewer')
   const view = document.createElement('foliate-view') as FoliateView
   container.append(view)
 
   try {
-    await view.open(file)
+    if (txt) {
+      const source = typeof file === 'string' ? await fetch(file) : file
+      if ('ok' in source && !source.ok) throw new Error(`${source.status} ${source.statusText}`)
+      await view.open(makeTxtBook(fileName, decodeTxt(await source.arrayBuffer())))
+    } else await view.open(file)
   } catch (e) {
     view.remove()
     throw e
@@ -61,10 +70,9 @@ export async function openBook(file: File | string, opts: OpenOptions = {}): Pro
   lookup.onHide = () => clearHighlights.forEach((c) => c())
   const { book } = view
 
-  const fileName = typeof file === 'string' ? decodeURIComponent(file.split('/').pop() ?? '') : file.name
-  const title = formatLang(book.metadata?.title) || fileName.replace(/\.epub$/i, '')
+  const title = formatLang(book.metadata?.title) || titleFromFileName(fileName)
   const author = formatContributor(book.metadata?.author)
-  const key = posKey(title, author)
+  const key = txt ? `epub-anki:pos:txt:${fileName}` : posKey(title, author)
   const rawLang = book.metadata?.language
   const lang = (Array.isArray(rawLang) ? rawLang[0] : rawLang) ?? ''
 
@@ -165,7 +173,8 @@ export async function openBook(file: File | string, opts: OpenOptions = {}): Pro
     })
     tocNav.append(tocView.element)
   }
-  tocBtn.disabled = false
+  tocBtn.hidden = txt
+  tocBtn.disabled = txt
   tocBtn.addEventListener('click', openSidebar, { signal })
   dim.addEventListener('click', closeSidebar, { signal })
 

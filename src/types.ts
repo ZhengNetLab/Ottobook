@@ -20,6 +20,17 @@ export interface Book {
   getCover?(): Promise<Blob | null> | Blob | null
 }
 
+export interface SectionBook extends Book {
+  sections: Array<{
+    id: string
+    size: number
+    load(): string
+    unload(): void
+  }>
+  splitTOCHref(href: string): [id: string, fragment?: string]
+  getTOCFragment(doc: Document, fragment?: string): Node | null
+}
+
 export interface RelocateDetail {
   fraction: number
   location?: { current: number; next: number; total: number }
@@ -41,7 +52,7 @@ export interface Renderer extends HTMLElement {
 export interface FoliateView extends HTMLElement {
   book: Book
   renderer: Renderer
-  open(file: File | Blob | string): Promise<void>
+  open(book: File | Blob | string | SectionBook): Promise<void>
   close(): void
   init(opts: { lastLocation?: string; showTextStart?: boolean }): Promise<void>
   goTo(target: string | number): Promise<void>

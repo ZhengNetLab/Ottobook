@@ -3,7 +3,7 @@
 
 declare module 'foliate-js/view.js' {
   /** Parse a book file without rendering it (returns the foliate-js book object). */
-  export function makeBook(file: File | Blob | string): Promise<unknown>
+  export function makeBook(file: File | Blob | string): Promise<import('./types').Book>
 }
 
 declare module 'foliate-js/ui/tree.js' {

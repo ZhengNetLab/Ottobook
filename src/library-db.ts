@@ -1,4 +1,4 @@
-// The library: EPUB files and their metadata kept on this device in IndexedDB, so books
+// The library: book files and their metadata kept on this device in IndexedDB, so books
 // can be reopened from the home screen without picking the file again.
 // Metadata and file bytes live in separate stores so listing the library stays cheap.
 // Binary data is stored as ArrayBuffer, not Blob/File: WebKit (iPhone Safari) has a history
@@ -6,8 +6,8 @@
 // ArrayBuffers work everywhere. Records written as Blobs by earlier versions are still read.
 
 import { makeBook } from 'foliate-js/view.js'
-import type { Book } from './types'
-import { formatContributor, formatLang } from './book-meta'
+import { formatContributor, formatLang, titleFromFileName } from './book-meta'
+import { decodeTxt, isTxt } from './txt'
 
 export interface BookMeta {
   /** SHA-256 of the file (so adding the same file twice is a no-op). */
@@ -23,7 +23,7 @@ export interface BookMeta {
   coverType?: string
   /** Cover as a Blob (records from versions before ArrayBuffer storage). */
   cover?: Blob
-  /** Last reading position (EPUB CFI) and overall progress 0..1. */
+  /** Last reading position (CFI) and overall progress 0..1. */
   cfi?: string
   progress?: number
 }
@@ -93,7 +93,8 @@ export async function getFile(meta: BookMeta): Promise<File> {
   const d = await db()
   const data = await done(d.transaction(FILES).objectStore(FILES).get(meta.id) as IDBRequest<ArrayBuffer | Blob | undefined>)
   if (!data) throw new Error('这本书的文件不见了，请重新添加')
-  return new File([data], meta.fileName, { type: 'application/epub+zip' })
+  const type = isTxt(meta.fileName) ? 'text/plain' : 'application/epub+zip'
+  return new File([data], meta.fileName, { type })
 }
 
 async function fileId(file: File, bytes: ArrayBuffer): Promise<string> {
@@ -112,16 +113,18 @@ export async function addBook(file: File): Promise<{ meta: BookMeta; existed: bo
   const existing = await getBook(id)
   if (existing) return { meta: existing, existed: true }
 
-  const book = (await makeBook(file)) as Book
+  const txt = isTxt(file.name)
+  if (txt) decodeTxt(bytes)
+  const book = txt ? undefined : await makeBook(file)
   let cover: Blob | undefined
   try {
-    cover = (await book.getCover?.()) ?? undefined
+    cover = (await book?.getCover?.()) ?? undefined
   } catch { /* no cover */ }
   const coverData = cover ? await cover.arrayBuffer() : undefined
   const meta: BookMeta = {
     id,
-    title: formatLang(book.metadata?.title) || file.name.replace(/\.epub$/i, ''),
-    author: formatContributor(book.metadata?.author),
+    title: formatLang(book?.metadata?.title) || titleFromFileName(file.name),
+    author: formatContributor(book?.metadata?.author),
     fileName: file.name,
     size: file.size,
     addedAt: Date.now(),

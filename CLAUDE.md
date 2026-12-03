@@ -1,6 +1,6 @@
 # OttoBook（仓库名 epub-anki）
 
-一个纯前端的 EPUB 阅读器（PWA，可装到安卓 / iPhone 主屏幕），没有自己的服务器。
+一个纯前端的 EPUB / TXT 阅读器（PWA，可装到安卓 / iPhone 主屏幕），没有自己的服务器。
 在"能读书"之外只有两个附加功能：
 
 1. **AI 查词**：选中词语 → 浏览器直接调用 AI（用户自己的 key）给出该词在当前句子语境中的释义。
@@ -49,10 +49,12 @@
 - 首页是书库（`src/library-ui.ts`）：封面网格（手机每行 3 本）、书名、作者、阅读进度；按最近打开排序。
   "添加"支持多选；同一文件重复添加会被识别（按文件 SHA-256 去重）。⋯ 按钮删除（自定义确认对话框，卡片保留）。
 - 书存在 IndexedDB（`src/library-db.ts`，库名 `epub-anki`）：`books` 存元数据（封面 `coverData`/`coverType`、`cfi`、`progress`），
-  `files` 存 EPUB 文件本体，分开存以便列书库时不读大文件。**二进制一律存 ArrayBuffer，不存 Blob/File**：
+  `files` 存原始书籍文件，分开存以便列书库时不读大文件。**二进制一律存 ArrayBuffer，不存 Blob/File**：
   WebKit（iPhone Safari）往 IndexedDB 存 Blob 会失败（事务报错且 error 为 null，Playwright 的 WebKit 实测复现）。
-  旧版本存的 Blob 记录（`cover` 字段、`files` 里的 File）仍可读，见 `coverBlob()` / `getFile()`。添加时用 foliate-js 的 `makeBook` 解析书名/作者/封面，
-  并请求 `navigator.storage.persist()`。
+  旧版本存的 Blob 记录（`cover` 字段、`files` 里的 File）仍可读，见 `coverBlob()` / `getFile()`。添加时解析 EPUB 的书名/作者/封面，
+  TXT 以文件名为书名并使用默认封面。保存后请求 `navigator.storage.persist()`。
+- TXT（`src/txt.ts`）支持 UTF-8、带 BOM 的 UTF-16，以及 GBK / GB18030。纯文本按段装入 foliate-js，
+  复用阅读设置、分页和滚动、CFI 进度与选词查词。
 - 阅读进度：`openBook(file, { lastLocation, onLocation })`，每次翻页把 CFI 和全书进度写回 IndexedDB。
   不经书库打开的书（`?book=` 开发参数）仍用旧的 localStorage 位置记忆。
 - 打开书时 `history.pushState`，安卓返回手势/‹ 按钮回到书库，不会直接退出应用。

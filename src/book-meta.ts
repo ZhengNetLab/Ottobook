@@ -2,6 +2,8 @@
 
 import type { Contributor, LanguageMap } from './types'
 
+export const titleFromFileName = (name: string) => name.replace(/\.(epub|txt)$/i, '') || name
+
 export const formatLang = (x?: LanguageMap): string => {
   if (!x) return ''
   if (typeof x === 'string') return x

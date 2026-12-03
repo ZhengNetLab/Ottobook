@@ -77,7 +77,7 @@ export default defineConfig({
       manifest: {
         name: 'OttoBook · AI 查词制卡',
         short_name: 'OttoBook',
-        description: '读 EPUB，选词用 AI 查释义，一键做成 Anki 卡片',
+        description: '读 EPUB 和 TXT，选词用 AI 查释义，一键做成 Anki 卡片',
         lang: 'zh-CN',
         start_url: '.',
         scope: '.',
