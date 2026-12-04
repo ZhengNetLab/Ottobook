@@ -1,0 +1,9 @@
+#separator:tab
+#html:true
+#notetype:Basic
+#tags column:3
+#deck column:4
+#guid column:5
+诊断 8 JS 播放（new Audio）<br><button style='font-size:1.2em;padding:.4em 1em' data-src='https://zhengnetlab.github.io/ottobook-audio/a/diag/v1-mp3-24k.mp3' onclick='(window.__a=new Audio(this.dataset.src)).play()'>▶ 播放</button>	应读满约 11 秒	epub-anki 音频诊断	Otto生词::音频诊断	ea-diag-08
+诊断 9 &lt;video&gt; 标签<br><video controls src='https://zhengnetlab.github.io/ottobook-audio/a/diag/v1-mp3-24k.mp3' style='height:3em;width:100%'></video>	应读满约 11 秒	epub-anki 音频诊断	Otto生词::音频诊断	ea-diag-09
+诊断 10 &lt;audio&gt; 正面，无其他内容<br><audio controls src='https://zhengnetlab.github.io/ottobook-audio/a/diag/v1-mp3-24k.mp3'></audio>	应读满约 11 秒	epub-anki 音频诊断	Otto生词::音频诊断	ea-diag-10

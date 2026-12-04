@@ -208,6 +208,8 @@ export async function openBook(file: File | string, opts: OpenOptions = {}): Pro
     const p = readingPrefs.get()
     view.renderer.setAttribute('flow', p.flow)
     view.renderer.setAttribute('gap', MARGINS[p.margin].gap)
+    const readingWidth = getComputedStyle(view).getPropertyValue('--reading-width').trim()
+    view.renderer.setAttribute('max-inline-size', readingWidth)
     view.renderer.setStyles?.(bookCss(p))
   }
   applyPrefs()

@@ -1,4 +1,4 @@
-// Library home screen: a grid of saved books with covers and progress.
+// Library home screen: an index of saved books with covers and progress.
 
 import { addBook, coverBlob, deleteBook, listBooks, type BookMeta } from './library-db'
 import { el } from './dom'
@@ -72,22 +72,18 @@ export function initLibrary(
       img.src = url
       img.alt = ''
       cover.append(img)
-    } else {
-      cover.classList.add('placeholder')
-      cover.append(el('span', undefined, meta.title))
     }
+    cover.setAttribute('aria-hidden', 'true')
     const p = meta.progress ?? 0
-    const bar = el('div', 'book-bar')
-    const fill = el('div')
-    fill.style.width = `${Math.round(p * 100)}%`
-    bar.append(fill)
-    if (p > 0) cover.append(bar)
-    const label = !meta.lastOpenedAt ? '新书' : p >= 0.995 ? '已读完' : `读到 ${percent.format(p)}`
-    open.append(cover, el('div', 'book-title', meta.title), el('div', 'book-author', meta.author || '　'),
-      el('div', 'book-progress', label))
+    const label = !meta.lastOpenedAt ? '未读' : p >= 0.995 ? '已读完' : `已读 ${percent.format(p)}`
+    const info = el('div', 'book-info')
+    info.append(el('div', 'book-title', meta.title))
+    if (meta.author) info.append(el('div', 'book-author', meta.author))
+    info.append(el('div', 'book-progress', label))
+    open.append(cover, info)
     open.addEventListener('click', () => onOpen(meta))
 
-    const more = el('button', 'book-more', '⋯')
+    const more = el('button', 'icon-btn book-more', '⋯')
     more.title = '更多'
     more.setAttribute('aria-label', `删除《${meta.title}》`)
     more.addEventListener('click', () => askDelete(meta))

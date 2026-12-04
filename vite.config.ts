@@ -83,9 +83,8 @@ export default defineConfig({
         scope: '.',
         display: 'standalone',
         orientation: 'any',
-        // Splash screen behind the icon on Android: the icon artwork's peach.
-        background_color: '#fcc590',
-        theme_color: '#2f6fdb',
+        background_color: '#ffffff',
+        theme_color: '#ffffff',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -95,7 +94,7 @@ export default defineConfig({
       workbox: {
         // Precache the whole app (including foliate-js's lazily loaded chunks) so it opens offline.
         // AI API calls go to other origins and are never cached.
-        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,woff2}'],
       },
     }),
   ],

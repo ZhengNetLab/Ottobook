@@ -1,5 +1,5 @@
 // Reading preferences (theme, typography, layout), stored on this device and applied
-// to every book. The theme also drives the app chrome via <html data-theme>.
+// to every book. App controls follow the system color scheme.
 
 export type ThemeId = 'auto' | 'light' | 'paper' | 'green' | 'night' | 'black'
 export type FontId = 'book' | 'serif' | 'sans'
@@ -26,10 +26,10 @@ export interface ThemeColors {
 }
 
 export const THEMES: Record<Exclude<ThemeId, 'auto'>, ThemeColors> = {
-  light: { label: '白色', bg: '#ffffff', fg: '#1f1f1f', link: '#2f6fdb', dark: false },
+  light: { label: '白色', bg: '#ffffff', fg: '#101010', link: '#101010', dark: false },
   paper: { label: '纸张', bg: '#f4ecd8', fg: '#3b3226', link: '#8a5a1f', dark: false },
   green: { label: '护眼', bg: '#cfe6d0', fg: '#1f2d20', link: '#2d6a3e', dark: false },
-  night: { label: '夜间', bg: '#1c1c1e', fg: '#c9c9c9', link: '#8fb3ff', dark: true },
+  night: { label: '夜间', bg: '#121212', fg: '#f7f7f7', link: '#f7f7f7', dark: true },
   black: { label: '纯黑', bg: '#000000', fg: '#b4b4b4', link: '#7fa6f5', dark: true },
 }
 
@@ -104,11 +104,10 @@ class PrefsStore extends EventTarget {
 
 export const readingPrefs = new PrefsStore()
 
-/** Apply the active theme to the app chrome and the Android status bar colour. */
-export function applyAppTheme() {
-  const id = readingPrefs.activeTheme()
-  document.documentElement.dataset.theme = id
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEMES[id].bg)
+/** Paint the reading surface behind book sections. */
+export function applyReadingTheme() {
+  const page = document.querySelector<HTMLElement>('#main')
+  page?.style.setProperty('--page', THEMES[readingPrefs.activeTheme()].bg)
 }
 
 /** Appended to our selectors to outrank book styles: an ID selector that never matches

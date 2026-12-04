@@ -6,12 +6,12 @@ import { openSettings } from './settings-ui'
 import { settings } from './settings'
 import { initLibrary } from './library-ui'
 import { getFile, markOpened, saveProgress, type BookMeta } from './library-db'
-import { applyAppTheme, readingPrefs } from './reading-prefs'
+import { applyReadingTheme, readingPrefs } from './reading-prefs'
 import { initReadingUI } from './reading-ui'
 import { isIOS, isStandalone } from './platform'
 
-applyAppTheme()
-readingPrefs.addEventListener('change', applyAppTheme)
+applyReadingTheme()
+readingPrefs.addEventListener('change', applyReadingTheme)
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => {
   const el = document.querySelector<T>(sel)
@@ -63,7 +63,7 @@ async function showLibrary() {
   reader?.destroy()
   reader = null
   document.title = 'OttoBook'
-  titleEl.textContent = '书库'
+  titleEl.textContent = 'OttoBook'
   backButton.hidden = tocButton.hidden = readingButton.hidden = true
   readingUI.close()
   cardsUI.setScope(null)

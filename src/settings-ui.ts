@@ -56,9 +56,18 @@ function build(): HTMLDialogElement {
   })
   const keyRow = el('div', 'settings-inline')
   keyRow.append(keyInput, showKey)
-  const keyLink = el('a', 'settings-link', '去哪里获取 API key？')
-  keyLink.target = '_blank'
-  keyLink.rel = 'noopener'
+  const externalLink = (text: string) => {
+    const link = el('a', 'settings-link')
+    const label = el('span', 'settings-link-label', text)
+    const arrow = el('span', undefined, '↗')
+    arrow.setAttribute('aria-hidden', 'true')
+    label.append(arrow)
+    link.append(label)
+    link.target = '_blank'
+    link.rel = 'noopener'
+    return link
+  }
+  const keyLink = externalLink('去官网获取 API key')
 
   const modelInput = el('input')
   modelInput.spellcheck = false
@@ -73,6 +82,9 @@ function build(): HTMLDialogElement {
   }
 
   const status = el('div', 'settings-status')
+  const syncStatus = el('div', 'settings-status')
+  status.setAttribute('role', 'status')
+  syncStatus.setAttribute('role', 'status')
   const auto = el('input')
   auto.type = 'checkbox'
   const autoRow = el('label', 'settings-check')
@@ -124,10 +136,8 @@ function build(): HTMLDialogElement {
     el('small', undefined, '正面和例句各一段，用 Gemini 朗读；上传到你的 GitHub 仓库后，导出的 Anki 卡片里有播放按钮'))
   ttsOnRow.append(ttsOn, ttsOnText)
   const gemini = secret('AIza...')
-  const geminiLink = el('a', 'settings-link', '去哪里获取 Gemini API key？')
+  const geminiLink = externalLink('去官网获取 Gemini API key')
   geminiLink.href = 'https://aistudio.google.com/apikey'
-  geminiLink.target = '_blank'
-  geminiLink.rel = 'noopener'
   const [voiceInput, voiceList] = withList('tts-voices', TTS_VOICES, `默认 ${DEFAULT_VOICE}`)
   const [ttsModelInput, ttsModelList] = withList('tts-models', TTS_MODELS, `默认 ${DEFAULT_TTS_MODEL}`)
   const repoInput = el('input')
@@ -165,6 +175,7 @@ function build(): HTMLDialogElement {
   const ttsButtons = el('div', 'settings-inline')
   ttsButtons.append(ttsTest, ttsPlay)
   const ttsStatus = el('div', 'settings-status')
+  ttsStatus.setAttribute('role', 'status')
   const ttsSection = el('div', 'settings-section')
   ttsSection.append(el('h3', undefined, '卡片语音'), ttsOnRow, row('Gemini API key', gemini.wrap), geminiLink,
     row('声音', voiceInput, voiceList), row('语音模型', ttsModelInput, ttsModelList),
@@ -230,8 +241,8 @@ function build(): HTMLDialogElement {
   const actions = el('div', 'settings-actions')
   actions.append(test, el('span', 'spacer'), cancel, save)
 
-  form.append(head, row('AI 服务', providerSel), row('API key', keyRow), keyLink,
-    row('模型', modelInput, modelList), autoRow, row('导出到 Anki 的牌组', deckSel), status, ttsSection, hint, actions)
+  form.append(head, syncStatus, row('AI 服务', providerSel), row('API key', keyRow), keyLink,
+    row('模型', modelInput, modelList), autoRow, row('导出到 Anki 的牌组', deckSel), ttsSection, hint, actions, status)
   d.append(form)
 
   // Draft edits per provider so switching the dropdown doesn't lose typed keys.
@@ -280,12 +291,12 @@ function build(): HTMLDialogElement {
   })
   sync.addEventListener('click', async () => {
     sync.disabled = true
-    status.className = 'settings-status'
-    status.textContent = '正在检查新版本…'
+    syncStatus.className = 'settings-status'
+    syncStatus.textContent = '正在检查新版本…'
     const r = await syncApp() // reloads when there is a newer version
     sync.disabled = false
-    status.className = r === 'latest' ? 'settings-status ok' : 'settings-status error'
-    status.textContent = r === 'latest' ? '✓ 已是最新版本' : '连不上网站，请联网后再试'
+    syncStatus.className = r === 'latest' ? 'settings-status ok' : 'settings-status error'
+    syncStatus.textContent = r === 'latest' ? '✓ 已是最新版本' : '连不上网站，请联网后再试'
   })
   cancel.addEventListener('click', () => d.close())
   form.addEventListener('submit', () => {
@@ -309,6 +320,7 @@ function build(): HTMLDialogElement {
     repoInput.value = s.tts.githubRepo
     ghToken.input.value = s.tts.githubToken
     ttsStatus.textContent = ''
+    syncStatus.textContent = ''
     auto.checked = s.autoLookup
     deckSel.value = s.deckMode
     providerSel.value = s.provider
